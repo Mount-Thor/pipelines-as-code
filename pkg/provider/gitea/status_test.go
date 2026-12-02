@@ -278,6 +278,28 @@ func TestProviderCreateStatusCommit(t *testing.T) {
 			wantCommentJSON: `{"body":"\ntime to get started"}`,
 		},
 		{
+			name: "cancelled",
+			args: args{
+				status: status.StatusOpts{
+					Conclusion: status.ConclusionCancelled,
+					Title:      "Cancelled",
+					Text:       "was <b>cancelled</b>.",
+				},
+				pacopts: &info.PacOpts{Settings: settings.Settings{
+					ApplicationName: "myapp",
+				}},
+				event: &info.Event{
+					Organization:      "myorg",
+					Repository:        "myrepo",
+					PullRequestNumber: 1,
+					TriggerTarget:     "pull_request",
+					SHA:               "123456",
+				},
+			},
+			wantStatusJSON:  `{"state":"warning","target_url":"","description":"Cancelled","context":"myapp"}`,
+			wantCommentJSON: `{"body":"\nwas \u003cb\u003ecancelled\u003c/b\u003e."}`,
+		},
+		{
 			name: "retest",
 			args: args{
 				status: status.StatusOpts{

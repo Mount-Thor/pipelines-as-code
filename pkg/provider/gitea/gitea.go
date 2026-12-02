@@ -318,7 +318,10 @@ func (v *Provider) CreateStatus(ctx context.Context, event *info.Event, statusOp
 	case providerstatus.ConclusionNeutral:
 		statusOpts.Title = "Unknown"
 		statusOpts.Summary = "doesn't know what happened with this commit."
-	case providerstatus.ConclusionCancelled, providerstatus.ConclusionCompleted, providerstatus.ConclusionSkipped:
+	case providerstatus.ConclusionCancelled:
+		statusOpts.Title = "Cancelled"
+		statusOpts.Summary = "was <b>cancelled</b>."
+	case providerstatus.ConclusionCompleted, providerstatus.ConclusionSkipped:
 	}
 
 	if statusOpts.Status == "in_progress" {
@@ -341,6 +344,8 @@ func (v *Provider) createStatusCommit(ctx context.Context, event *info.Event, pa
 	switch status.Conclusion {
 	case providerstatus.ConclusionNeutral:
 		state = forgejo.StatusSuccess // We don't have a choice than setting as success, no pending here.c
+	case providerstatus.ConclusionCancelled:
+		state = forgejo.StatusWarning // gitea has no cancelled state.
 	case providerstatus.ConclusionPending:
 		if status.Title != "" {
 			state = forgejo.StatusPending
