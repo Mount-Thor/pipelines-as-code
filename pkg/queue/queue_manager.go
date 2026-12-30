@@ -9,6 +9,7 @@ import (
 
 	"github.com/openshift-pipelines/pipelines-as-code/pkg/apis/pipelinesascode/keys"
 	"github.com/openshift-pipelines/pipelines-as-code/pkg/apis/pipelinesascode/v1alpha1"
+	"github.com/openshift-pipelines/pipelines-as-code/pkg/formatting"
 	"github.com/openshift-pipelines/pipelines-as-code/pkg/generated/clientset/versioned"
 	"github.com/openshift-pipelines/pipelines-as-code/pkg/kubeinteraction"
 	"github.com/openshift-pipelines/pipelines-as-code/pkg/sort"
@@ -221,7 +222,7 @@ func (qm *Manager) InitQueues(ctx context.Context, tekton versioned2.Interface, 
 		// add all pipelineRuns in started state to pending queue
 		prs, err := tekton.TektonV1().PipelineRuns(repo.Namespace).
 			List(ctx, v1.ListOptions{
-				LabelSelector: fmt.Sprintf("%s=%s", keys.State, kubeinteraction.StateStarted),
+				LabelSelector: repositoryStateSelector(&repo, kubeinteraction.StateStarted),
 			})
 		if err != nil {
 			return err
@@ -249,7 +250,7 @@ func (qm *Manager) InitQueues(ctx context.Context, tekton versioned2.Interface, 
 		// now fetch all queued pipelineRun
 		prs, err = tekton.TektonV1().PipelineRuns(repo.Namespace).
 			List(ctx, v1.ListOptions{
-				LabelSelector: fmt.Sprintf("%s=%s", keys.State, kubeinteraction.StateQueued),
+				LabelSelector: repositoryStateSelector(&repo, kubeinteraction.StateQueued),
 			})
 		if err != nil {
 			return err
@@ -274,6 +275,15 @@ func (qm *Manager) InitQueues(ctx context.Context, tekton versioned2.Interface, 
 	}
 
 	return nil
+}
+
+// repositoryStateSelector returns a label selector matching the PipelineRuns
+// of repo that are in state. Several Repositories can share a namespace, so
+// the selector must name the Repository as well as the state.
+func repositoryStateSelector(repo *v1alpha1.Repository, state string) string {
+	return fmt.Sprintf("%s=%s,%s=%s",
+		keys.Repository, formatting.CleanValueKubernetes(repo.GetName()),
+		keys.State, state)
 }
 
 func (qm *Manager) RemoveRepository(repo *v1alpha1.Repository) {

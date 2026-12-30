@@ -209,10 +209,12 @@ func TestQueueManagerInitQueues(t *testing.T) {
 	cw := clockwork.NewFakeClock()
 
 	startedLabel := map[string]string{
-		keys.State: kubeinteraction.StateStarted,
+		keys.Repository: "test",
+		keys.State:      kubeinteraction.StateStarted,
 	}
 	queuedLabel := map[string]string{
-		keys.State: kubeinteraction.StateQueued,
+		keys.Repository: "test",
+		keys.State:      kubeinteraction.StateQueued,
 	}
 
 	repo := newTestRepo(1)
@@ -338,8 +340,8 @@ func TestQueueManagerInitQueuesSkipsPipelineRunsWithoutOrder(t *testing.T) {
 	logger := zap.New(observer).Sugar()
 	cw := clockwork.NewFakeClock()
 
-	startedLabel := map[string]string{keys.State: kubeinteraction.StateStarted}
-	queuedLabel := map[string]string{keys.State: kubeinteraction.StateQueued}
+	startedLabel := map[string]string{keys.Repository: "test", keys.State: kubeinteraction.StateStarted}
+	queuedLabel := map[string]string{keys.Repository: "test", keys.State: kubeinteraction.StateQueued}
 
 	repo := newTestRepo(1)
 
@@ -374,6 +376,47 @@ func TestQueueManagerInitQueuesSkipsPipelineRunsWithoutOrder(t *testing.T) {
 	assert.Equal(t, sema.getCurrentRunning()[0], PrKey(started))
 	assert.Equal(t, len(sema.getCurrentPending()), 1)
 	assert.Equal(t, sema.getCurrentPending()[0], PrKey(queued))
+}
+
+// TestQueueManagerInitQueuesSharedNamespace asserts that each Repository's
+// queues hold only its own PipelineRuns when several Repositories share a
+// namespace.
+func TestQueueManagerInitQueuesSharedNamespace(t *testing.T) {
+	ctx, _ := rtesting.SetupFakeContext(t)
+	observer, _ := zapobserver.New(zap.InfoLevel)
+	logger := zap.New(observer).Sugar()
+	cw := clockwork.NewFakeClock()
+
+	repoA := newTestRepo(1)
+	repoA.Name = "repo-a"
+	repoB := newTestRepo(1)
+	repoB.Name = "repo-b"
+
+	newRun := func(name, repo, state string, offset time.Duration) *tektonv1.PipelineRun {
+		spec := tektonv1.PipelineRunSpec{}
+		if state == kubeinteraction.StateQueued {
+			spec.Status = tektonv1.PipelineRunSpecStatusPending
+		}
+		return newTestPR(name, cw.Now().Add(offset),
+			map[string]string{keys.Repository: repo, keys.State: state},
+			map[string]string{keys.ExecutionOrder: "test-ns/" + name, keys.State: state},
+			spec)
+	}
+	startedA := newRun("started-a", "repo-a", kubeinteraction.StateStarted, 0)
+	queuedB := newRun("queued-b", "repo-b", kubeinteraction.StateQueued, time.Second)
+
+	stdata, _ := testclient.SeedTestData(t, ctx, testclient.Data{
+		Repositories: []*v1alpha1.Repository{repoA, repoB},
+		PipelineRuns: []*tektonv1.PipelineRun{startedA, queuedB},
+	})
+
+	qm := NewManager(logger)
+	assert.NilError(t, qm.InitQueues(ctx, stdata.Pipeline, stdata.PipelineAsCode))
+
+	assert.DeepEqual(t, qm.RunningPipelineRuns(repoA), []string{PrKey(startedA)})
+	assert.Equal(t, len(qm.QueuedPipelineRuns(repoA)), 0)
+	assert.Equal(t, len(qm.RunningPipelineRuns(repoB)), 0)
+	assert.DeepEqual(t, qm.QueuedPipelineRuns(repoB), []string{PrKey(queuedB)})
 }
 
 // TestQueueManagerConcurrentRepositoryAccess exercises the manager from several
